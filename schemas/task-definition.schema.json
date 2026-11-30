@@ -89,7 +89,8 @@
                         "20",
                         "21",
                         "22",
-                        "23"
+                        "23",
+                        "24"
                     ],
                     "enumDescriptions": [
                         "Dapr HTTP Endpoint",
@@ -114,7 +115,8 @@
                         "Dapr Conversation Task",
                         "FanOut Task",
                         "External HTTP Task",
-                        "Python Task"
+                        "Python Task",
+                        "MCP Task"
                     ]
                 }
             },
@@ -483,6 +485,10 @@
                                     "contentType": {
                                         "type": "string",
                                         "description": "Content-Type header for the HTTP request body (e.g. application/json)."
+                                    },
+                                    "rawBody": {
+                                        "type": "string",
+                                        "description": "Request body sent verbatim as UTF-8 text, without JSON serialization (e.g. an XML or form-urlencoded payload). When non-empty it takes precedence over body; an empty string counts as absent. Not sent on GET. A multipart/form-data body cannot be declared here: a mapping script adds its parts at run time (HttpTask.AddMultipartFile / AddMultipartField), and when any part exists the request is sent as multipart, taking precedence over rawBody and body and ignoring contentType and a Content-Type header."
                                     },
                                     "timeoutSeconds": {
                                         "type": "integer",
@@ -1270,7 +1276,7 @@
                             },
                             "config": {
                                 "type": "object",
-                                "description": "Cache Aside Task configuration - Read-through cache pattern: the cache key comes from the static key, the key script or the task-level mapping InputHandler (SetCacheKey); on a miss the referenced source task runs as a task (its request shaped by sourceMapping), the sourceMapping OutputHandler result is written to the Dapr state store with a TTL and returned.",
+                                "description": "Cache Aside Task configuration - Read-through cache pattern: the cache key comes from the static key, the key script or the task-level mapping InputHandler (SetCacheKey); on a miss the referenced source task runs as a task (its request shaped by sourceMapping or the declarative sourceInput block), the sourceMapping OutputHandler result (or the sourceOutput-shaped result) is written to the Dapr state store with a TTL and returned.",
                                 "properties": {
                                     "key": {
                                         "description": "Cache key. A string is a static key. An object is a key script (ScriptCode): location 'dynamicExpresso' evaluates a Dynamic Expresso expression; any other location is a C# ICacheKeyMapping. NAT, B64 and REF encodings are allowed. Optional - the task-level mapping InputHandler (SetCacheKey) may set the key instead.",
@@ -1334,7 +1340,15 @@
                                     },
                                     "sourceMapping": {
                                         "$ref": "#/definitions/scriptCode",
-                                        "description": "The source task's IMapping: InputHandler runs before the source call (e.g. SetKey/SetUrl), OutputHandler after it; its Data is what is cached."
+                                        "description": "The source task's IMapping: InputHandler runs before the source call (e.g. SetKey/SetUrl), OutputHandler after it; its Data is what is cached. Alternative to sourceInput / sourceOutput - not both."
+                                    },
+                                    "sourceInput": {
+                                        "$ref": "#/definitions/inputMappingBlock",
+                                        "description": "Declarative input block for the source task (same shape as a task binding's input): edits the source task's config (url, body, headers, ...) before the call on a cache miss. Alternative to sourceMapping - not both."
+                                    },
+                                    "sourceOutput": {
+                                        "$ref": "#/definitions/outputMappingBlock",
+                                        "description": "Declarative output block for the source task (same shape as a task binding's output): shapes the source result (select / into / set) into the value that is cached and returned. Alternative to sourceMapping - not both."
                                     },
                                     "bypassOnCacheError": {
                                         "type": "boolean",
@@ -1350,6 +1364,23 @@
                                 "required": [
                                     "sourceTask"
                                 ],
+                                "not": {
+                                    "required": [
+                                        "sourceMapping"
+                                    ],
+                                    "anyOf": [
+                                        {
+                                            "required": [
+                                                "sourceInput"
+                                            ]
+                                        },
+                                        {
+                                            "required": [
+                                                "sourceOutput"
+                                            ]
+                                        }
+                                    ]
+                                },
                                 "additionalProperties": false
                             }
                         },
@@ -1867,11 +1898,284 @@
                         ],
                         "additionalProperties": false
                     }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "type": {
+                                "const": "24"
+                            }
+                        }
+                    },
+                    "then": {
+                        "title": "MCP Task",
+                        "description": "Experimental. Calls one operation of a remote MCP (Model Context Protocol) server over streamable HTTP, in-process on the Orchestrator. Used standalone (onEntry, onExit, functions) and as the binding of an agent's kind 3 tool, where the runtime overrides operation with listTools and callTool. The task never carries a credential: auth and every header value name a secret (secretRef) resolved at call time. The endpoint host must be in Mcp:AllowedHosts (checked by the runtime at publish and on every call). Input and output use the standard IMapping contract; an input mapping may replace config.arguments.",
+                        "properties": {
+                            "type": {
+                                "const": "24"
+                            },
+                            "config": {
+                                "type": "object",
+                                "description": "MCP Task configuration",
+                                "properties": {
+                                    "transport": {
+                                        "type": "string",
+                                        "description": "MCP transport; only streamable HTTP is supported.",
+                                        "enum": [
+                                            "http"
+                                        ],
+                                        "default": "http"
+                                    },
+                                    "endpoint": {
+                                        "type": "string",
+                                        "description": "Absolute http(s) URL of the MCP server; its host must be in Mcp:AllowedHosts.",
+                                        "format": "uri",
+                                        "pattern": "^[hH][tT][tT][pP][sS]?://"
+                                    },
+                                    "auth": {
+                                        "type": "object",
+                                        "description": "Authorization header built from a secret: {header}: {scheme} {secret}.",
+                                        "properties": {
+                                            "header": {
+                                                "type": "string",
+                                                "description": "Header name.",
+                                                "default": "Authorization"
+                                            },
+                                            "scheme": {
+                                                "type": "string",
+                                                "description": "Optional scheme prefix such as Bearer."
+                                            },
+                                            "secretRef": {
+                                                "type": "string",
+                                                "description": "Secret reference: store/bundle/key reads the Dapr secret store, anything else reads configuration.",
+                                                "pattern": "\\S"
+                                            }
+                                        },
+                                        "required": [
+                                            "secretRef"
+                                        ],
+                                        "additionalProperties": false
+                                    },
+                                    "headers": {
+                                        "type": "object",
+                                        "description": "Extra request headers. Each value names a secret; a plain-text value is a publish error.",
+                                        "additionalProperties": {
+                                            "type": "object",
+                                            "properties": {
+                                                "secretRef": {
+                                                    "type": "string",
+                                                    "description": "Secret reference resolved at call time.",
+                                                    "pattern": "\\S"
+                                                }
+                                            },
+                                            "required": [
+                                                "secretRef"
+                                            ],
+                                            "additionalProperties": false
+                                        }
+                                    },
+                                    "operation": {
+                                        "type": "string",
+                                        "description": "MCP operation to run.",
+                                        "enum": [
+                                            "callTool",
+                                            "listTools",
+                                            "readResource",
+                                            "listResources",
+                                            "getPrompt",
+                                            "listPrompts"
+                                        ],
+                                        "default": "callTool"
+                                    },
+                                    "tool": {
+                                        "type": "string",
+                                        "description": "callTool: the server tool name (a callTool without it fails the call)."
+                                    },
+                                    "uri": {
+                                        "type": "string",
+                                        "description": "readResource: the resource uri."
+                                    },
+                                    "prompt": {
+                                        "type": "string",
+                                        "description": "getPrompt: the prompt name."
+                                    },
+                                    "arguments": {
+                                        "type": "object",
+                                        "description": "Static call arguments; an input mapping (SetArguments) or the agent replaces them."
+                                    },
+                                    "timeoutSeconds": {
+                                        "type": "integer",
+                                        "description": "Per-call timeout in seconds.",
+                                        "minimum": 1,
+                                        "maximum": 120,
+                                        "default": 20
+                                    }
+                                },
+                                "required": [
+                                    "endpoint"
+                                ],
+                                "additionalProperties": false,
+                                "allOf": [
+                                    {
+                                        "if": {
+                                            "properties": {
+                                                "operation": {
+                                                    "const": "readResource"
+                                                }
+                                            },
+                                            "required": [
+                                                "operation"
+                                            ]
+                                        },
+                                        "then": {
+                                            "required": [
+                                                "uri"
+                                            ],
+                                            "properties": {
+                                                "uri": {
+                                                    "pattern": "\\S"
+                                                }
+                                            }
+                                        }
+                                    },
+                                    {
+                                        "if": {
+                                            "properties": {
+                                                "operation": {
+                                                    "const": "getPrompt"
+                                                }
+                                            },
+                                            "required": [
+                                                "operation"
+                                            ]
+                                        },
+                                        "then": {
+                                            "required": [
+                                                "prompt"
+                                            ],
+                                            "properties": {
+                                                "prompt": {
+                                                    "pattern": "\\S"
+                                                }
+                                            }
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                        "required": [
+                            "type",
+                            "config"
+                        ],
+                        "additionalProperties": false
+                    }
                 }
             ]
         }
     },
     "definitions": {
+        "mappingReadPath": {
+            "type": "string",
+            "pattern": "^\\$(?:\\.[^.\\[\\]'\"\\s]+|\\['(?:[^'\\\\]|\\\\['\\\\])*'\\]|\\[(?:[0-9]+|\\*)\\])*$",
+            "maxLength": 1000,
+            "description": "JSON path read by a declarative mapping: $, .name, ['name'], [n], [*]. No filters, no recursive descent."
+        },
+        "mappingWritePath": {
+            "type": "string",
+            "pattern": "^\\$(?:\\.[^.\\[\\]'\"\\s]+|\\['(?:[^'\\\\]|\\\\['\\\\])*'\\])+$",
+            "maxLength": 1000,
+            "description": "Instance-data write target of a declarative output mapping: $ followed by at least one .name or ['name'] segment. No index, no wildcard, not the root."
+        },
+        "mappingInputWritePath": {
+            "type": "string",
+            "pattern": "^\\$(?:\\.[^.\\[\\]'\"\\s]+|\\['(?:[^'\\\\]|\\\\['\\\\])*'\\])+$",
+            "maxLength": 1000,
+            "description": "Task-config write target of a declarative input mapping: a field of the task's config as authored in the task definition ($.url, $.body.customer, $.headers.x-channel, $.queryString), then .name / ['name'] segments. No index, no wildcard, not the root."
+        },
+        "mappingExpression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "description": "Dynamic Expresso expression producing the value to write. Variables: data, input, instance (camelCase members), now, user (available, roles, hasRole), context (legacy), task (the task's config), config (host configuration: config.get(key[, fallback])), result (output only). Function: urlEncode(value). Assignment is disabled."
+        },
+        "inputMappingBlock": {
+            "type": "object",
+            "description": "Declarative input mapping: shapes the task request by editing the task's config (url, body, headers, ...) before the call. select + into copy one value (both or neither); set writes expressions in declaration order.",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+                "select": {
+                    "$ref": "#/definitions/mappingReadPath",
+                    "description": "Path read from the scope; starts with a variable name, for example $.data.customer."
+                },
+                "into": {
+                    "$ref": "#/definitions/mappingInputWritePath"
+                },
+                "set": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": {
+                        "$ref": "#/definitions/mappingInputWritePath"
+                    },
+                    "additionalProperties": {
+                        "$ref": "#/definitions/mappingExpression"
+                    },
+                    "description": "Task-config path -> expression, applied after into in declaration order."
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "required": [
+                            "select"
+                        ]
+                    },
+                    "then": {
+                        "required": [
+                            "into"
+                        ]
+                    }
+                },
+                {
+                    "if": {
+                        "required": [
+                            "into"
+                        ]
+                    },
+                    "then": {
+                        "required": [
+                            "select"
+                        ]
+                    }
+                }
+            ]
+        },
+        "outputMappingBlock": {
+            "type": "object",
+            "description": "Declarative output mapping: writes the task result into instance data as one append. select reads result (default $.body); into writes the selected value (without into it merges at the data root); set writes expressions after into, in declaration order.",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+                "select": {
+                    "$ref": "#/definitions/mappingReadPath",
+                    "description": "Path read from result ({ body, headers, statusCode }); root $ is result."
+                },
+                "into": {
+                    "$ref": "#/definitions/mappingWritePath"
+                },
+                "set": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": {
+                        "$ref": "#/definitions/mappingWritePath"
+                    },
+                    "additionalProperties": {
+                        "$ref": "#/definitions/mappingExpression"
+                    },
+                    "description": "Instance-data path -> expression, applied after into in declaration order (a later entry wins)."
+                }
+            }
+        },
         "scriptCode": {
             "type": "object",
             "properties": {
