@@ -488,7 +488,7 @@
                                     },
                                     "rawBody": {
                                         "type": "string",
-                                        "description": "Request body sent verbatim as UTF-8 text, without JSON serialization (e.g. an XML or form-urlencoded payload). When non-empty it takes precedence over body; an empty string counts as absent. Not sent on GET."
+                                        "description": "Request body sent verbatim as UTF-8 text, without JSON serialization (e.g. an XML or form-urlencoded payload). When non-empty it takes precedence over body; an empty string counts as absent. Not sent on GET. A multipart/form-data body cannot be declared here: a mapping script adds its parts at run time (HttpTask.AddMultipartFile / AddMultipartField), and when any part exists the request is sent as multipart, taking precedence over rawBody and body and ignoring contentType and a Content-Type header."
                                     },
                                     "timeoutSeconds": {
                                         "type": "integer",
