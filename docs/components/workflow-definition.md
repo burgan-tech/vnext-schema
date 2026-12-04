@@ -326,7 +326,8 @@ was accepted by the schema but never evaluated.
 | schema | reference | No | Yes | Data schema for update |
 | schemas | transitionSchemas | No | Yes | Rule-based schema entries; wins over `schema` |
 | view | viewDefinition | No | Yes | Single or rule-based |
-| mapping | scriptCode | No | Yes | Input mapping |
+| mapping | scriptCode | No | Yes | Input mapping; not with `inputFormat` `json-patch` |
+| inputFormat | transitionInputFormat | No | No | `merge` (default) or `json-patch`; see [transitionInputFormat](#transitioninputformat) |
 | onExecutionTasks | onExecuteTask[] | No | No | Tasks during transition |
 | availableIn | availableIn | No | Yes | States where updateData is available, optionally role-scoped per state; null/empty/absent = every state (string[] since 0.0.79, object form since 0.0.80) |
 | roles | roleGrant[] | No | No | Authorization roles |
@@ -344,6 +345,44 @@ request alias — carrying the **configured** `key`), and its `roles` are evalua
 filtered per caller and by `/functions/authorize`. While an instance sits in a `SubFlow` state the
 parent's `updateData` is merged into the subflow's list; that is its primary surface, since it only
 does work in that situation. Before 0.0.79 `roles` was accepted by the schema but never evaluated.
+
+---
+
+## transitionInputFormat
+
+How `updateData` reads its request body (vNext runtime, vnext#1233). Only `updateData` declares it.
+
+| Field | Type | Required | Constraint |
+|-------|------|----------|------------|
+| type | string | Yes | enum `merge`, `json-patch` |
+| scope | string | No | `json-patch` only. JSON Pointer (RFC 6901), max 1024 characters, every segment in camelCase key form (no leading uppercase), never `""` (the root) and never `-` |
+
+`additionalProperties: false`
+
+Schema rules:
+- `merge` (the default, same as omitting `inputFormat`) merges the body into the instance data.
+- `json-patch` takes neither a `mapping` (a `null` mapping counts as absent) nor an `output` block: the
+  patch is applied to the instance data as sent.
+- `scope` is rejected with `merge`.
+
+Runtime semantics (enforced by the runtime, not by this schema):
+- The body is an RFC 6902 JSON Patch document sent as the top-level JSON array of the transition
+  request; `Content-Type: application/json-patch+json` is accepted, not required.
+- Only `add`, `remove` and `replace`; `test`, `move` and `copy` are refused (`400` `Instance:100059`).
+  A missing target is `409` `Instance:100060`.
+- With `scope`, every operation's `path` must be strictly inside it. The runtime also limits a scope
+  to 1 KiB (UTF-8) and 32 segments, and refuses `json-patch` on any transition but `updateData`.
+
+```json
+"updateData": {
+  "key": "update",
+  "target": "$self",
+  "triggerType": 0,
+  "versionStrategy": "Minor",
+  "labels": [{ "language": "en", "label": "Update" }],
+  "inputFormat": { "type": "json-patch", "scope": "/documents" }
+}
+```
 
 ---
 

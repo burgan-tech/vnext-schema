@@ -2540,6 +2540,21 @@
             "required": ["mapping", "output"],
             "properties": { "mapping": { "not": { "type": "null" } } }
           }
+        },
+        {
+          "description": "A JSON Patch input is applied to the instance data as sent: inputFormat json-patch takes neither a mapping (a null mapping counts as absent) nor an output block.",
+          "if": {
+            "required": ["inputFormat"],
+            "properties": { "inputFormat": { "required": ["type"], "properties": { "type": { "const": "json-patch" } } } }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["output"] },
+                { "required": ["mapping"], "properties": { "mapping": { "not": { "type": "null" } } } }
+              ]
+            }
+          }
         }
       ],
       "required": [
@@ -2602,6 +2617,9 @@
             }
           ],
           "description": "Rule-based schema selection for the transition payload, mirroring view/views. Entries are evaluated in declaration order and the first entry whose rule matches validates the request; an entry without a rule always matches, so it must be the last entry. Takes precedence over schema. When declared and no entry matches, the runtime rejects the transition with 400 Transition:100025. Not allowed on automatic or scheduled transitions."
+        },
+        "inputFormat": {
+          "$ref": "#/definitions/transitionInputFormat"
         },
         "labels": {
           "type": "array",
@@ -3847,6 +3865,36 @@
       "required": [
         "schema"
       ],
+      "additionalProperties": false
+    },
+    "transitionInputFormat": {
+      "type": "object",
+      "description": "How the transition reads its request body (vNext runtime, vnext#1233). merge (the default, same as omitting inputFormat) merges the body into the instance data. json-patch takes an RFC 6902 JSON Patch document (add, remove, replace) as the top-level JSON array body of the transition request and applies it to the stored instance data; the runtime accepts it on the updateData transition only.",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "json-patch"
+          ],
+          "description": "merge: the body is merged into the instance data. json-patch: the body is an RFC 6902 JSON Patch document."
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^(/(?!-(?:/|$))(?:(?:[^/~A-Z]|~[01])(?:[^/~]|~[01])*)?)+$",
+          "description": "json-patch only: a JSON Pointer (RFC 6901) to the member path every operation must stay strictly inside, in the stored camelCase key form (/documents, /profile/address). Never the whole document, never '-'. The runtime also limits it to 1 KiB (UTF-8) and 32 segments."
+        }
+      },
+      "if": {
+        "properties": { "type": { "const": "merge" } }
+      },
+      "then": {
+        "not": { "required": ["scope"] }
+      },
       "additionalProperties": false
     },
     "transitionSchemas": {
