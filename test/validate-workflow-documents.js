@@ -298,5 +298,47 @@ const cycle = historyNone();
 cycle.attributes.states[0].transitions[0].target = '$self';
 check('history none cycle is left to the runtime', cycle, true);
 
+// updateData.inputFormat (vnext#1233): merge or json-patch; a json-patch scope is a camelCase JSON Pointer, never the root
+// or '-'; json-patch takes neither a mapping nor an output block. The runtime refuses json-patch on any other transition.
+const withUpdateData = updateData => {
+  const input = document(0, 'none');
+  input.attributes.updateData = {
+    key: 'update', target: '$self', triggerType: 0, versionStrategy: 'Minor', labels: labels('Update'), ...updateData
+  };
+  return input;
+};
+for (const [name, inputFormat] of [
+  ['merge', { type: 'merge' }],
+  ['json-patch', { type: 'json-patch' }],
+  ['json-patch with scope', { type: 'json-patch', scope: '/documents' }],
+  ['json-patch with a nested scope', { type: 'json-patch', scope: '/profile/address' }],
+  ['json-patch with an index in scope', { type: 'json-patch', scope: '/documents/0' }],
+  ['json-patch with an escaped segment', { type: 'json-patch', scope: '/a~1b/c~0d' }]
+]) {
+  check(`updateData inputFormat ${name}`, withUpdateData({ inputFormat }), true);
+}
+check('updateData json-patch with a null mapping', withUpdateData({ inputFormat: { type: 'json-patch' }, mapping: null }), true);
+check('updateData merge with a mapping', withUpdateData({ inputFormat: { type: 'merge' }, mapping: script('return null;') }), true);
+for (const [name, inputFormat] of [
+  ['unknown type', { type: 'merge-patch' }],
+  ['missing type', { scope: '/documents' }],
+  ['unknown member', { type: 'json-patch', strict: true }],
+  ['scope on merge', { type: 'merge', scope: '/documents' }],
+  ['root scope', { type: 'json-patch', scope: '' }],
+  ['scope without a leading slash', { type: 'json-patch', scope: 'documents' }],
+  ['scope with "-"', { type: 'json-patch', scope: '/documents/-' }],
+  ['PascalCase scope segment', { type: 'json-patch', scope: '/Documents' }],
+  ['bad escape in scope', { type: 'json-patch', scope: '/a~2b' }],
+  ['not an object', 'json-patch']
+]) {
+  check(`updateData rejects inputFormat ${name}`, withUpdateData({ inputFormat }), false, '/attributes/updateData');
+}
+check('updateData json-patch rejects a mapping',
+  withUpdateData({ inputFormat: { type: 'json-patch' }, mapping: script('return null;') }), false, '/attributes/updateData');
+const outputBlock = { set: { '$.a': '1' } };
+check('updateData merge with an output block', withUpdateData({ inputFormat: { type: 'merge' }, output: outputBlock }), true);
+check('updateData json-patch rejects an output block',
+  withUpdateData({ inputFormat: { type: 'json-patch' }, output: outputBlock }), false, '/attributes/updateData');
+
 assert.strictEqual(failures.length, 0, failures.join('\n'));
 console.log(`${checked} workflow availableIn document cases passed.`);
